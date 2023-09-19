@@ -1,0 +1,36 @@
+- name: Create an OpenShift cluster on AWS
+  gather_facts: false
+  hosts: localhost
+
+  vars:
+    cluster_dir: "{{ playbook_dir }}/cluster/{{ cluster_name }}"
+    kubeconfig: "{{ cluster_dir }}/auth/kubeconfig"
+    installers_path: "{{ playbook_dir }}/installers"
+    installer_bin: "{{ installers_path: }}/openshift-install-{{ openshift_version }}"
+    aws_region: us-east-2
+    cluset_type: ha
+    tech_preview: false
+
+  tasks:
+
+    - name: Create a cluster directory
+      ansible.builtin.file:
+        path: "{{ cluster_dir }}"
+        state: directory
+        mode: "755"
+
+    - name: Copy install-config
+      ansible.builtin.template:
+        src: "templates/install-config-{{ cluster_type }}"
+        dest: "{{ cluster_dir }}/install-config.yaml"
+        force: false
+        mode: "755"
+
+    - name: Install cluster
+      ansible.builtin.command: "{{ installer_bin }} create cluster --dir={{ cluster_dir }}"
+      changed_when: true
+
+    - name: Print kubeconfig path
+      ansible.builtin.debug:
+        msg:
+          - "export KUBECONFIG={{ kubeconfig }}"
