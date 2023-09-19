@@ -6,7 +6,7 @@
     cluster_dir: "{{ playbook_dir }}/cluster/{{ cluster_name }}"
     kubeconfig: "{{ cluster_dir }}/auth/kubeconfig"
     installers_path: "{{ playbook_dir }}/installers"
-    installer_bin: "{{ installers_path: }}/openshift-install-{{ openshift_version }}"
+    installer_bin: "{{ installers_path }}/openshift-install-{{ openshift_version }}"
     aws_region: us-east-2
     cluset_type: ha
     tech_preview: false
