@@ -21,7 +21,7 @@
 
     - name: Copy install-config
       ansible.builtin.template:
-        src: "templates/install-config-{{ cluster_type }}"
+        src: "templates/install-config-{{ cluster_type }}.yml.j2"
         dest: "{{ cluster_dir }}/install-config.yaml"
         force: false
         mode: "755"
