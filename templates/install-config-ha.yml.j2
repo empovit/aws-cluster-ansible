@@ -35,7 +35,7 @@ platform:
   aws:
     region: {{ aws_region }}
 publish: External
-pullSecret: '{{ pull_secret }}'
+pullSecret: {{ pull_secret }}
 sshKey: |
   {{ ssh_key }}
 {% if tech_preview is defined and tech_preview | bool %}
