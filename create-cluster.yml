@@ -11,7 +11,20 @@
     cluset_type: ha
     tech_preview: false
 
+  vars_prompt:
+
+    - name: pull_secret_updated
+      prompt: When installing a nightly build, make sure to update the pull secret for 'registry.ci.openshift.org'. Continue?
+      private: false
+      default: "yes"
+
   tasks:
+
+    - name: Check if pull secret is updated
+      ansible.builtin.assert:
+        that: "{{ pull_secret_updated | bool }}"
+        fail_msg: Update pull secret for 'registry.ci.openshift.org' before proceeding. Aborting.
+        success_msg: Pull secret for 'registry.ci.openshift.org' is updated. Proceeding to install.
 
     - name: Create a cluster directory
       ansible.builtin.file:
