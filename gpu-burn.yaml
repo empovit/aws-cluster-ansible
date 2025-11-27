@@ -13,7 +13,8 @@ spec:
   containers:
     - name: gpu-burn
       image: quay.io/vemporop/gpu-burn:cuda12.1.0-ubi8
-      args: ["999999999"]
+      command: ["/app/gpu_burn"]
+      args: ["-m", "50%", "999999999"]
       resources:
         requests:
           nvidia.com/gpu: 1
