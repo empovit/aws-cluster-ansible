@@ -12,6 +12,7 @@ metadata:
 spec:
   containers:
     - name: gpu-burn
+      # based on https://github.com/wilicc/gpu-burn
       image: quay.io/vemporop/gpu-burn:cuda12.1.0-ubi8
       command: ["/app/gpu_burn"]
       args: ["-m", "50%", "999999999"]
@@ -28,3 +29,4 @@ spec:
             - ALL
         runAsNonRoot: true
         allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
