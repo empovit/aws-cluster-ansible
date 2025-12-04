@@ -5,8 +5,7 @@
   vars:
     cluster_dir: "{{ playbook_dir }}/cluster/{{ cluster_name }}"
     kubeconfig: "{{ cluster_dir }}/auth/kubeconfig"
-    installers_path: "{{ playbook_dir }}/installers"
-    installer_bin: "{{ installers_path }}/openshift-install-{{ openshift_version }}"
+    installer_bin: "openshift-install"  # Use system PATH
     aws_region: us-east-2
     cluset_type: ha
     tech_preview: false
@@ -26,6 +25,39 @@
         fail_msg: Update pull secret for 'registry.ci.openshift.org' before proceeding. Aborting.
         success_msg: Confirmed that pull secret for 'registry.ci.openshift.org' is up to date. Proceeding to install.
 
+    - name: Verify openshift-install is available
+      ansible.builtin.command: which openshift-install
+      register: installer_check
+      changed_when: false
+      failed_when: false
+
+    - name: Fail if openshift-install not found
+      ansible.builtin.fail:
+        msg: "openshift-install not found in PATH. Please install it first."
+      when: installer_check.rc != 0
+
+    - name: Verify oc CLI is available
+      ansible.builtin.command: which oc
+      register: oc_check
+      changed_when: false
+      failed_when: false
+
+    - name: Fail if oc not found
+      ansible.builtin.fail:
+        msg: "oc CLI not found in PATH. Please install it first (required for getting release images)."
+      when: oc_check.rc != 0
+
+    - name: Get release image for OpenShift version
+      ansible.builtin.shell: |
+        oc adm release info "{{ openshift_version }}" --output=json 2>/dev/null | jq -r '.image'
+      register: release_image_result
+      changed_when: false
+      failed_when: release_image_result.rc != 0 or release_image_result.stdout == "" or release_image_result.stdout == "null"
+
+    - name: Display release image
+      ansible.builtin.debug:
+        msg: "Using release image: {{ release_image_result.stdout }}"
+
     - name: Create a cluster directory
       ansible.builtin.file:
         path: "{{ cluster_dir }}"
@@ -41,7 +73,33 @@
 
     - name: Install cluster
       ansible.builtin.command: "{{ installer_bin }} create cluster --dir={{ cluster_dir }}"
+      environment:
+        OPENSHIFT_INSTALL_RELEASE_IMAGE_OVERRIDE: "{{ release_image_result.stdout }}"
       changed_when: true
+
+    - name: Wait for cluster to be accessible
+      ansible.builtin.command: oc --kubeconfig={{ kubeconfig }} get clusterversion
+      register: cluster_accessible
+      retries: 10
+      delay: 10
+      until: cluster_accessible.rc == 0
+      changed_when: false
+
+    - name: Get installed cluster version
+      ansible.builtin.command: oc --kubeconfig={{ kubeconfig }} get clusterversion version -o jsonpath='{.status.desired.version}'
+      register: installed_version
+      changed_when: false
+
+    - name: Display installed version
+      ansible.builtin.debug:
+        msg: "Installed OpenShift version: {{ installed_version.stdout }}"
+
+    - name: Verify installed version matches requested version
+      ansible.builtin.assert:
+        that:
+          - installed_version.stdout == openshift_version
+        fail_msg: "Version mismatch! Requested: {{ openshift_version }}, Installed: {{ installed_version.stdout }}"
+        success_msg: "✓ Cluster successfully installed with correct version: {{ openshift_version }}"
 
     - name: Print kubeconfig path
       ansible.builtin.debug:
