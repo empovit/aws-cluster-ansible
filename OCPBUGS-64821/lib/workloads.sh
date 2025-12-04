@@ -22,8 +22,8 @@ deploy_gpu_burn() {
     fi
 
     # Modify gpu-burn duration
-    # Replace the duration argument in the command (assumes format like "3600" as a standalone argument)
-    sed -i "s/\(gpu-burn\) [0-9]\+/\1 ${duration}/" "${temp_file}"
+    # Replace the duration argument in the args array (format: args: ["-m", "50%", "3600"])
+    sed -i "s/\(args: \[.*\)\"\([0-9]\+\)\"\]/\1\"${duration}\"\]/" "${temp_file}"
 
     # Add node selector if provided
     if [ -n "${node_selector}" ]; then
