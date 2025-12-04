@@ -16,29 +16,28 @@ check_container_runtime() {
 
     log_info "Checking container runtime on node: ${node_name}"
 
-    # Get runtime from CRI-O configuration
-    local runtime=$(oc --kubeconfig="${KUBECONFIG}" debug "node/${node_name}" \
-        --image=quay.io/openshift/origin-debug:latest \
-        -- chroot /host /bin/bash -c "grep -E '^runtime_type' /etc/crio/crio.conf 2>/dev/null | cut -d'=' -f2 | tr -d '\" '" 2>/dev/null)
+    # Query crio for its effective configuration (merged config files + defaults)
+    local runtime_output
+    runtime_output=$(timeout 120 oc --kubeconfig="${KUBECONFIG}" debug "node/${node_name}" \
+        -- chroot /host /bin/bash -c \
+        "crio config 2>/dev/null | grep 'default_runtime.*=' | grep -v 'name of' | tail -1 | sed 's/.*=[[:space:]]*\"\([^\"]*\)\".*/\1/'" \
+        2>&1)
 
-    # Alternative method: check via crictl if primary method fails
-    if [ -z "${runtime}" ]; then
-        runtime=$(oc --kubeconfig="${KUBECONFIG}" debug "node/${node_name}" \
-            --image=quay.io/openshift/origin-debug:latest \
-            -- chroot /host /bin/bash -c "crictl info 2>/dev/null | grep -oP 'runtimeType\":\s*\"\K[^\"]+'" 2>/dev/null)
+    local debug_exit=$?
+    if [ ${debug_exit} -eq 124 ]; then
+        log_error "Timeout while checking container runtime on node ${node_name}"
+        return 1
     fi
 
-    # Default to runc if both methods fail
+    # Extract the runtime value from debug output (filter out debug pod messages)
+    local runtime=$(echo "${runtime_output}" | grep -v "Starting pod" | grep -v "Removing debug pod" | grep -v "To use host" | grep -v "^$" | grep -E "^(runc|crun)$" | head -1 | tr -d '\n\r' | xargs)
+
     if [ -z "${runtime}" ]; then
-        runtime="runc"
+        log_error "Could not determine container runtime from crio config on ${node_name}"
+        return 1
     fi
 
-    # Get runtime version
-    local runtime_version=$(oc --kubeconfig="${KUBECONFIG}" debug "node/${node_name}" \
-        --image=quay.io/openshift/origin-debug:latest \
-        -- chroot /host /bin/bash -c "runc --version 2>/dev/null | head -1 || crun --version 2>/dev/null | head -1 || echo 'unknown'" 2>/dev/null || echo "unknown")
-
-    log_info "Container runtime on ${node_name}: ${runtime} (${runtime_version})"
+    log_info "Container runtime on ${node_name}: ${runtime}"
 
     if [ "${runtime}" != "${expected_runtime}" ]; then
         log_error "Expected runtime ${expected_runtime}, but found ${runtime}"

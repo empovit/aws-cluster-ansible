@@ -16,12 +16,26 @@ install_nfd_operator() {
     sleep 15
 
     log_info "Waiting for NFD CSV..."
-    timeout 120s bash -c "until oc --kubeconfig=\"${KUBECONFIG}\" get csv -n openshift-nfd -o name &>/dev/null; do sleep 10; done" || {
-        log_error "NFD CSV not found"
-        return 1
-    }
+    local csv_name=""
+    local max_wait=120
+    local elapsed=0
 
-    local csv_name=$(oc --kubeconfig="${KUBECONFIG}" get csv -n openshift-nfd -o name -l operators.coreos.com/nfd.openshift-nfd)
+    while [ ${elapsed} -lt ${max_wait} ]; do
+        csv_name=$(oc --kubeconfig="${KUBECONFIG}" get csv -n openshift-nfd -o name 2>/dev/null | head -1)
+        if [ -n "${csv_name}" ]; then
+            log_info "Found CSV: ${csv_name}"
+            break
+        fi
+        sleep 10
+        elapsed=$((elapsed + 10))
+    done
+
+    if [ -z "${csv_name}" ]; then
+        log_error "NFD CSV not found after ${max_wait}s"
+        return 1
+    fi
+
+    log_info "Waiting for NFD CSV to be ready..."
     oc --kubeconfig="${KUBECONFIG}" wait --for=jsonpath='{.status.reason}'=InstallSucceeded --timeout=360s -n openshift-nfd "${csv_name}" || {
         log_error "NFD operator installation failed"
         return 1
@@ -60,12 +74,26 @@ install_gpu_operator() {
     sleep 15
 
     log_info "Waiting for GPU operator CSV..."
-    timeout 120s bash -c "until oc --kubeconfig=\"${KUBECONFIG}\" get csv -n nvidia-gpu-operator -o name &>/dev/null; do sleep 10; done" || {
-        log_error "GPU operator CSV not found"
-        return 1
-    }
+    local csv_name=""
+    local max_wait=120
+    local elapsed=0
 
-    local csv_name=$(oc --kubeconfig="${KUBECONFIG}" get csv -n nvidia-gpu-operator -o name -l operators.coreos.com/gpu-operator-certified.nvidia-gpu-operator)
+    while [ ${elapsed} -lt ${max_wait} ]; do
+        csv_name=$(oc --kubeconfig="${KUBECONFIG}" get csv -n nvidia-gpu-operator -o name 2>/dev/null | head -1)
+        if [ -n "${csv_name}" ]; then
+            log_info "Found CSV: ${csv_name}"
+            break
+        fi
+        sleep 10
+        elapsed=$((elapsed + 10))
+    done
+
+    if [ -z "${csv_name}" ]; then
+        log_error "GPU operator CSV not found after ${max_wait}s"
+        return 1
+    fi
+
+    log_info "Waiting for GPU operator CSV to be ready..."
     oc --kubeconfig="${KUBECONFIG}" wait --for=jsonpath='{.status.reason}'=InstallSucceeded --timeout=360s -n nvidia-gpu-operator "${csv_name}" || {
         log_error "GPU operator installation failed"
         return 1
