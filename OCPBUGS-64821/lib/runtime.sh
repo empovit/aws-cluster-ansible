@@ -19,13 +19,18 @@ check_container_runtime() {
     # Get runtime from CRI-O configuration
     local runtime=$(oc --kubeconfig="${KUBECONFIG}" debug "node/${node_name}" \
         --image=quay.io/openshift/origin-debug:latest \
-        -- chroot /host /bin/bash -c "grep -E '^runtime_type' /etc/crio/crio.conf 2>/dev/null | cut -d'=' -f2 | tr -d '\" ' || echo 'runc'" 2>/dev/null || echo "runc")
+        -- chroot /host /bin/bash -c "grep -E '^runtime_type' /etc/crio/crio.conf 2>/dev/null | cut -d'=' -f2 | tr -d '\" '" 2>/dev/null)
 
-    # Alternative method: check via crictl
-    if [ -z "${runtime}" ] || [ "${runtime}" = "runc" ]; then
+    # Alternative method: check via crictl if primary method fails
+    if [ -z "${runtime}" ]; then
         runtime=$(oc --kubeconfig="${KUBECONFIG}" debug "node/${node_name}" \
             --image=quay.io/openshift/origin-debug:latest \
-            -- chroot /host /bin/bash -c "crictl info 2>/dev/null | grep -oP 'runtimeType\":\s*\"\K[^\"]+' || echo 'runc'" 2>/dev/null || echo "runc")
+            -- chroot /host /bin/bash -c "crictl info 2>/dev/null | grep -oP 'runtimeType\":\s*\"\K[^\"]+'" 2>/dev/null)
+    fi
+
+    # Default to runc if both methods fail
+    if [ -z "${runtime}" ]; then
+        runtime="runc"
     fi
 
     # Get runtime version

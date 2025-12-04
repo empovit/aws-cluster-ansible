@@ -8,7 +8,10 @@ set -uo pipefail
 install_nfd_operator() {
     log_info "Installing NFD operator..."
 
-    oc --kubeconfig="${KUBECONFIG}" apply -f "${RESOURCES_DIR}/nfd-operator-resources.yaml"
+    oc --kubeconfig="${KUBECONFIG}" apply -f "${RESOURCES_DIR}/nfd-operator-resources.yaml" || {
+        log_error "Failed to apply NFD operator resources"
+        return 1
+    }
 
     sleep 15
 
@@ -30,11 +33,17 @@ install_nfd_operator() {
         return 1
     }
 
-    oc --kubeconfig="${KUBECONFIG}" rollout status deployment nfd-controller-manager -n openshift-nfd
+    oc --kubeconfig="${KUBECONFIG}" rollout status deployment nfd-controller-manager -n openshift-nfd || {
+        log_error "NFD deployment rollout failed"
+        return 1
+    }
 
     log_info "Creating NFD instance..."
     local nfd_instance=$(oc --kubeconfig="${KUBECONFIG}" get "${csv_name}" -n openshift-nfd -o jsonpath='{.metadata.annotations.alm-examples}' | jq -r 'map(select(.kind == "NodeFeatureDiscovery")) | .[0]')
-    echo "${nfd_instance}" | oc --kubeconfig="${KUBECONFIG}" apply -f -
+    echo "${nfd_instance}" | oc --kubeconfig="${KUBECONFIG}" apply -f - || {
+        log_error "Failed to create NFD instance"
+        return 1
+    }
 
     log_info "NFD operator installed successfully"
 }
@@ -43,7 +52,10 @@ install_nfd_operator() {
 install_gpu_operator() {
     log_info "Installing GPU operator with CDI disabled..."
 
-    oc --kubeconfig="${KUBECONFIG}" apply -f "${RESOURCES_DIR}/gpu-operator-resources.yaml"
+    oc --kubeconfig="${KUBECONFIG}" apply -f "${RESOURCES_DIR}/gpu-operator-resources.yaml" || {
+        log_error "Failed to apply GPU operator resources"
+        return 1
+    }
 
     sleep 15
 
@@ -65,7 +77,10 @@ install_gpu_operator() {
         return 1
     }
 
-    oc --kubeconfig="${KUBECONFIG}" rollout status deployment gpu-operator -n nvidia-gpu-operator
+    oc --kubeconfig="${KUBECONFIG}" rollout status deployment gpu-operator -n nvidia-gpu-operator || {
+        log_error "GPU operator deployment rollout failed"
+        return 1
+    }
 
     log_info "Creating ClusterPolicy with CDI disabled..."
     local cluster_policy=$(oc --kubeconfig="${KUBECONFIG}" get "${csv_name}" -n nvidia-gpu-operator -o jsonpath='{.metadata.annotations.alm-examples}' | jq -r 'map(select(.kind == "ClusterPolicy")) | .[0]')
@@ -73,7 +88,10 @@ install_gpu_operator() {
     # Modify ClusterPolicy to disable CDI
     cluster_policy=$(echo "${cluster_policy}" | jq '.spec.cdi.enabled = false')
 
-    echo "${cluster_policy}" | oc --kubeconfig="${KUBECONFIG}" apply -f -
+    echo "${cluster_policy}" | oc --kubeconfig="${KUBECONFIG}" apply -f - || {
+        log_error "Failed to create ClusterPolicy"
+        return 1
+    }
 
     log_info "GPU operator installed with CDI disabled"
 }
