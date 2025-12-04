@@ -79,6 +79,18 @@ main() {
     log_info "Cluster: ${CLUSTER_NAME}"
     log_info "Initial version: ${INITIAL_VERSION}"
     log_info "Upgrade version: ${UPGRADE_VERSION}"
+    echo ""
+
+    # Validate upgrade path before starting (only if starting from step 1)
+    if [ "${START_FROM_STEP}" -eq 1 ]; then
+        log_info "=== Pre-installation Validation ==="
+        if ! validate_upgrade_path "${INITIAL_VERSION}" "${UPGRADE_VERSION}"; then
+            log_error "Upgrade path validation failed"
+            log_error "Please choose different versions or check the upgrade graph"
+            exit 1
+        fi
+        echo ""
+    fi
 
     if [ "${START_FROM_STEP}" -gt 1 ]; then
         log_warn "Resuming from step ${START_FROM_STEP}"

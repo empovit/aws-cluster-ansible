@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 8: Upgrade cluster to 4.18.24
+# Step 8: Upgrade cluster to target version
 
 set -uo pipefail
 

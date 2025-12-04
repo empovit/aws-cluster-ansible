@@ -11,8 +11,8 @@ TEST_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 RESOURCES_DIR="${TEST_DIR}/resources"
 
 # Configuration
-INITIAL_VERSION="${INITIAL_VERSION:-4.17.0}"  # Can be overridden via environment variable
-UPGRADE_VERSION="4.18.24"
+INITIAL_VERSION="${INITIAL_VERSION:-4.17.39}"  # Can be overridden via environment variable
+UPGRADE_VERSION="${UPGRADE_VERSION:-4.18.24}"  # Can be overridden via environment variable
 CLUSTER_NAME="ocpbugs-64821"
 CLUSTER_DIR="${REPO_ROOT}/cluster/${CLUSTER_NAME}"
 KUBECONFIG="${CLUSTER_DIR}/auth/kubeconfig"

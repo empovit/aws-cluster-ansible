@@ -4,6 +4,145 @@
 
 set -uo pipefail
 
+# Check if upgrade path exists in Cincinnati (direct or conditional)
+_check_upgrade_edge() {
+    local graph="$1"
+    local from_version="$2"
+    local to_version="$3"
+
+    # Check direct edges
+    local from_idx=$(echo "$graph" | jq -r --arg v "$from_version" '[.nodes[].version] | index($v)')
+    local to_idx=$(echo "$graph" | jq -r --arg v "$to_version" '[.nodes[].version] | index($v)')
+
+    if [ "$from_idx" != "null" ] && [ "$to_idx" != "null" ]; then
+        local has_direct=$(echo "$graph" | jq -r --argjson f "$from_idx" --argjson t "$to_idx" \
+            '[.edges[] | select(.[0] == $f and .[1] == $t)] | length > 0')
+
+        if [ "$has_direct" = "true" ]; then
+            echo "direct"
+            return 0
+        fi
+    fi
+
+    # Check conditional edges
+    local has_conditional=$(echo "$graph" | jq -r --arg f "$from_version" --arg t "$to_version" \
+        '[.conditionalEdges[]? | select(.edges[]? | select(.from == $f and .to == $t))] | length > 0')
+
+    if [ "$has_conditional" = "true" ]; then
+        echo "conditional"
+        return 0
+    fi
+
+    echo "none"
+    return 1
+}
+
+# Show risks for conditional upgrade path
+_show_upgrade_risks() {
+    local graph="$1"
+    local from_version="$2"
+    local to_version="$3"
+
+    log_warn "⚠ This upgrade path has associated risks/warnings:"
+    echo "$graph" | jq -r --arg f "$from_version" --arg t "$to_version" \
+        '.conditionalEdges[] | select(.edges[] | select(.from == $f and .to == $t)) |
+         .risks[] | "  - \(.name): \(.message)"'
+}
+
+# Show available upgrade paths
+_show_available_paths() {
+    local graph="$1"
+    local from_version="$2"
+
+    log_info "Available upgrade targets from ${from_version}:"
+
+    # Get node index
+    local from_idx=$(echo "$graph" | jq -r --arg v "$from_version" '[.nodes[].version] | index($v)')
+
+    # Show direct edges
+    if [ "$from_idx" != "null" ]; then
+        echo "$graph" | jq -r --argjson f "$from_idx" \
+            '.nodes as $n | .edges | map(select(.[0] == $f)) | .[] | "  → \($n[.[1]].version) (direct)"' | head -10
+    fi
+
+    # Show conditional edges
+    echo "$graph" | jq -r --arg f "$from_version" \
+        '.conditionalEdges[]? | .edges[]? | select(.from == $f) | "  → \(.to) (conditional)"' | head -10
+}
+
+# Pre-flight validation: verify versions exist and check upgrade path
+validate_upgrade_path() {
+    local from_version="$1"
+    local to_version="$2"
+
+    log_info "Pre-flight validation: ${from_version} -> ${to_version}"
+
+    # Verify both versions exist
+    log_info "Checking if ${from_version} exists..."
+    if ! oc adm release info "$from_version" &>/dev/null; then
+        log_error "✗ Source version ${from_version} not found"
+        return 1
+    fi
+    log_info "✓ Source version exists: ${from_version}"
+
+    log_info "Checking if ${to_version} exists..."
+    if ! oc adm release info "$to_version" &>/dev/null; then
+        log_error "✗ Target version ${to_version} not found"
+        return 1
+    fi
+    log_info "✓ Target version exists: ${to_version}"
+
+    # Query Cincinnati for upgrade graph
+    local to_channel="stable-$(echo $to_version | cut -d. -f1-2)"
+    log_info "Validating upgrade path in Cincinnati (channel: ${to_channel})..."
+
+    local graph=$(curl -sL "https://api.openshift.com/api/upgrades_info/v1/graph?channel=${to_channel}&arch=amd64" 2>/dev/null)
+
+    if [ -z "$graph" ] || ! echo "$graph" | jq -e '.nodes' &>/dev/null; then
+        log_error "✗ Could not query Cincinnati API"
+        return 1
+    fi
+
+    # Check if versions are in the channel
+    local from_in_channel=$(echo "$graph" | jq -r --arg v "$from_version" '[.nodes[].version] | index($v)')
+    local to_in_channel=$(echo "$graph" | jq -r --arg v "$to_version" '[.nodes[].version] | index($v)')
+
+    if [ "$from_in_channel" = "null" ]; then
+        log_error "✗ Source version ${from_version} not found in ${to_channel} channel"
+        return 1
+    fi
+
+    if [ "$to_in_channel" = "null" ]; then
+        log_error "✗ Target version ${to_version} not found in ${to_channel} channel"
+        return 1
+    fi
+
+    # Check for upgrade path (direct or conditional)
+    local edge_type=$(_check_upgrade_edge "$graph" "$from_version" "$to_version")
+
+    case "$edge_type" in
+        direct)
+            log_info "✓ Direct upgrade path confirmed"
+            log_info "✓ Pre-flight validation complete"
+            return 0
+            ;;
+        conditional)
+            log_info "✓ Conditional upgrade path found (with known issues)"
+            _show_upgrade_risks "$graph" "$from_version" "$to_version"
+            log_info "✓ Pre-flight validation complete"
+            return 0
+            ;;
+        none)
+            log_error "✗ No upgrade path found from ${from_version} to ${to_version}"
+            echo ""
+            _show_available_paths "$graph" "$from_version"
+            echo ""
+            log_error "Please choose one of the available versions above"
+            return 1
+            ;;
+    esac
+}
+
 # Get release image for a specific OpenShift version
 get_release_image() {
     local version="${1}"
@@ -65,10 +204,26 @@ upgrade_cluster() {
     local target_version="${1}"
     log_info "Upgrading cluster to ${target_version}..."
 
-    # Use oc adm upgrade to upgrade the cluster
+    # Extract major.minor version for channel switching
+    local target_channel="stable-$(echo ${target_version} | cut -d. -f1-2)"
+    local current_channel=$(oc --kubeconfig="${KUBECONFIG}" get clusterversion version -o jsonpath='{.spec.channel}' 2>/dev/null || echo "")
+
+    # Switch channel if needed
+    if [ "${current_channel}" != "${target_channel}" ]; then
+        log_info "Switching from channel ${current_channel} to ${target_channel}..."
+        oc --kubeconfig="${KUBECONFIG}" adm upgrade channel "${target_channel}" || {
+            log_error "Failed to switch upgrade channel"
+            return 1
+        }
+    fi
+
+    # Try to upgrade to specific version
     log_info "Starting cluster upgrade..."
     oc --kubeconfig="${KUBECONFIG}" adm upgrade --to="${target_version}" || {
-        log_error "Failed to initiate cluster upgrade"
+        log_error "Failed to initiate cluster upgrade to ${target_version}"
+        log_error "The version may not be available in channel ${target_channel}"
+        log_info "Available updates:"
+        oc --kubeconfig="${KUBECONFIG}" adm upgrade
         return 1
     }
 

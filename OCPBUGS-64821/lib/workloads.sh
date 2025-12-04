@@ -30,12 +30,39 @@ deploy_gpu_burn() {
 
     # Modify pod name if needed (only the Pod metadata, not namespace or container name)
     if [ "${pod_name}" != "gpu-burn" ]; then
-        sed -i "/^kind: Pod$/,/^spec:$/ s/^  name: gpu-burn$/  name: ${pod_name}/" "${temp_file}"
+        log_info "Setting pod name to ${pod_name}"
+        if ! sed -i "/^kind: Pod$/,/^spec:$/ s/^  name: gpu-burn$/  name: ${pod_name}/" "${temp_file}"; then
+            log_error "Failed to modify pod name in YAML"
+            rm -f "${temp_file}"
+            return 1
+        fi
+
+        # Verify the pod name was actually changed
+        if ! grep -q "^  name: ${pod_name}$" "${temp_file}"; then
+            log_error "Pod name replacement failed - sed pattern didn't match"
+            log_error "Expected to find pod name: ${pod_name}"
+            rm -f "${temp_file}"
+            return 1
+        fi
     fi
 
     # Modify gpu-burn duration
-    # Replace the duration argument in the args array (format: args: ["-m", "50%", "3600"])
-    sed -i "s/\(args: \[.*\)\"\([0-9]\+\)\"\]/\1\"${duration}\"]/" "${temp_file}"
+    log_info "Setting gpu-burn duration to ${duration}s"
+    if ! sed -i "s/\(args: \[.*\)\"\([0-9]\+\)\"\]/\1\"${duration}\"]/" "${temp_file}"; then
+        log_error "Failed to modify gpu-burn duration in YAML"
+        rm -f "${temp_file}"
+        return 1
+    fi
+
+    # Verify the duration was actually changed
+    if ! grep -q "args: \[.*\"${duration}\"\]" "${temp_file}"; then
+        log_error "Duration replacement failed - sed pattern didn't match"
+        log_error "Expected to find duration: ${duration}"
+        log_error "YAML content:"
+        grep "args:" "${temp_file}" || true
+        rm -f "${temp_file}"
+        return 1
+    fi
 
     # Add node selector if provided
     if [ -n "${node_selector}" ]; then

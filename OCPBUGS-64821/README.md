@@ -68,9 +68,16 @@ cd OCPBUGS-64821
 ./run-test.sh
 ```
 
+The test will automatically perform pre-flight validation before starting:
+- Verifies that both the initial and upgrade versions exist
+- Checks Cincinnati upgrade graph for **both direct and conditional** upgrade paths
+- Conditional paths may have associated risks/warnings (e.g., known issues)
+- **Fails immediately** if no upgrade path exists - preventing wasted time on unupgradeable clusters
+- This validation happens BEFORE cluster installation to catch issues early
+
 ### Custom Initial Version
 
-Set a specific initial OpenShift version (default is 4.17.0):
+Set a specific initial OpenShift version (default is 4.17.39):
 ```bash
 INITIAL_VERSION=4.17.44 ./run-test.sh
 ```
@@ -89,7 +96,7 @@ If a step fails, you can resume from that step after debugging:
 ### Step 1: Install OpenShift Cluster
 
 **Approach**:
-- Check if version-specific installer exists (e.g., `openshift-install-4.17.0`)
+- Check if version-specific installer exists (e.g., `openshift-install-4.17.39`)
 - If not found, automatically download it using `download-installer.sh`
 - Run Ansible playbook `create-cluster.yml` with the version-specific installer
 - Create HA cluster with 3 control plane nodes and 1 GPU worker node (`g4dn.xlarge`)
@@ -114,7 +121,7 @@ aws_region: us-east-1
 - Inspecting CRI-O configuration files (`/etc/crio/crio.conf`)
 - Alternatively checking runtime type via `crictl info`
 
-The expected runtime at this stage is `runc`, which is the default in OpenShift 4.17.
+The expected runtime at this stage is `runc`, which is the default in OpenShift 4.17.39.
 
 ### Step 3: Install NFD Operator
 **Approach**: Install the Node Feature Discovery (NFD) operator using OLM:
@@ -166,13 +173,13 @@ This ensures CDI is disabled from the start, which is a key requirement for this
 - After upgrade completes, verifies cluster is on version 4.18.24
 - Fails if version mismatch is detected
 
+**Note**: The upgrade path 4.17.39 → 4.18.24 is a conditional upgrade path (has known issues/warnings). Pre-flight validation checks both regular and conditional upgrade edges in Cincinnati to ensure the path is supported.
+
 ### Step 9: Verify Runtime is Still runc
 **Approach**: After upgrade, confirm the container runtime remains `runc`:
 - Use the same method as Step 2 to check the runtime on worker nodes
 - Verify that the upgrade did not change the default runtime configuration
 - This validates that runtime settings persist across upgrades
-
-**Note**: Version was already verified in Step 8, so we go straight to runtime check.
 
 ### Step 10: Verify GPU Operator Health and CDI Status
 **Approach**: Ensure GPU operator remains functional after upgrade:
@@ -293,12 +300,14 @@ If a step fails:
 ## Configuration
 
 Key configuration variables in `lib/config.sh`:
-- `INITIAL_VERSION`: Initial OpenShift version (default: 4.17.0, override via env var)
-- `UPGRADE_VERSION`: Target upgrade version (4.18.24)
+- `INITIAL_VERSION`: Initial OpenShift version (default: 4.17.39, override via env var)
+- `UPGRADE_VERSION`: Target upgrade version (default: 4.18.24, override via env var)
 - `CLUSTER_NAME`: Cluster name (ocpbugs-64821)
 - `WORKER_MACHINE_TYPE`: GPU instance type (g4dn.xlarge)
 - `WORKER_COUNT`: Initial worker count (1)
 - `GPU_BURN_DURATION`: Duration for gpu-burn workload in seconds (default: 60, override via env var)
+
+**Note**: The default versions (4.17.39 → 4.18.24) have a conditional upgrade path in Cincinnati. Pre-flight validation checks **both regular and conditional upgrade edges**, failing if no valid path exists. Conditional paths may have associated warnings/known issues that are displayed during validation.
 
 ### Customizing GPU Burn Duration
 
