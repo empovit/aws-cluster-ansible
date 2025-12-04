@@ -14,7 +14,7 @@ _check_upgrade_edge() {
     local from_idx=$(echo "$graph" | jq -r --arg v "$from_version" '[.nodes[].version] | index($v)')
     local to_idx=$(echo "$graph" | jq -r --arg v "$to_version" '[.nodes[].version] | index($v)')
 
-    if [ "$from_idx" != "null" ] && [ "$to_idx" != "null" ]; then
+    if [ -n "$from_idx" ] && [ -n "$to_idx" ]; then
         local has_direct=$(echo "$graph" | jq -r --argjson f "$from_idx" --argjson t "$to_idx" \
             '[.edges[] | select(.[0] == $f and .[1] == $t)] | length > 0')
 
@@ -60,7 +60,7 @@ _show_available_paths() {
     local from_idx=$(echo "$graph" | jq -r --arg v "$from_version" '[.nodes[].version] | index($v)')
 
     # Show direct edges
-    if [ "$from_idx" != "null" ]; then
+    if [ -n "$from_idx" ]; then
         echo "$graph" | jq -r --argjson f "$from_idx" \
             '.nodes as $n | .edges | map(select(.[0] == $f)) | .[] | "  → \($n[.[1]].version) (direct)"' | head -10
     fi
@@ -107,12 +107,12 @@ validate_upgrade_path() {
     local from_in_channel=$(echo "$graph" | jq -r --arg v "$from_version" '[.nodes[].version] | index($v)')
     local to_in_channel=$(echo "$graph" | jq -r --arg v "$to_version" '[.nodes[].version] | index($v)')
 
-    if [ "$from_in_channel" = "null" ]; then
+    if [ -z "$from_in_channel" ]; then
         log_error "✗ Source version ${from_version} not found in ${to_channel} channel"
         return 1
     fi
 
-    if [ "$to_in_channel" = "null" ]; then
+    if [ -z "$to_in_channel" ]; then
         log_error "✗ Target version ${to_version} not found in ${to_channel} channel"
         return 1
     fi
@@ -151,7 +151,7 @@ get_release_image() {
     # Use oc adm release info to get the release image
     local release_image=$(oc adm release info "${version}" --output=json 2>/dev/null | jq -r '.image' 2>/dev/null)
 
-    if [ -z "${release_image}" ] || [ "${release_image}" = "null" ]; then
+    if [ -z "${release_image}" ]; then
         log_error "Failed to get release image for version ${version}"
         log_error "Make sure 'oc' is installed and you have network connectivity"
         return 1
@@ -283,7 +283,7 @@ scale_out_worker() {
 
         if [ "${ready_nodes}" -ge "${new_replicas}" ]; then
             log_info "New worker node is ready"
-            return 0
+            break
         fi
 
         log_info "Waiting for new worker node (${ready_nodes}/${new_replicas} ready)..."
@@ -291,8 +291,25 @@ scale_out_worker() {
         elapsed=$((elapsed + interval))
     done
 
-    log_error "New worker node did not become ready within ${max_wait} seconds"
-    return 1
+    if [ ${elapsed} -ge ${max_wait} ]; then
+        log_error "New worker node did not become ready within ${max_wait} seconds"
+        return 1
+    fi
+
+    # Wait for GPU operator to be ready on all nodes (including the new one)
+    log_info "Waiting for GPU operator to be ready on all nodes (including new node)..."
+    local new_node=$(get_newest_worker_node)
+    log_info "New node: ${new_node}"
+
+    # Reuse the wait_for_cluster_policy_ready function from operators.sh
+    # This will ensure all GPU operator components are ready cluster-wide
+    if ! wait_for_cluster_policy_ready; then
+        log_error "GPU operator did not become ready on all nodes"
+        return 1
+    fi
+
+    log_info "GPU operator is ready on all worker nodes including ${new_node}"
+    return 0
 }
 
 # Get the newest worker node

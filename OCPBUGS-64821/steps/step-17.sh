@@ -17,13 +17,7 @@ main() {
     if ! check_container_runtime "${new_worker_node}" "crun"; then
         fail_with_resume "17" "Check container runtime on new node" "Container runtime check on new node failed. Expected crun but found a different runtime."
     fi
-    log_info "Container runtime on new node ${new_worker_node}: crun"
-
-    # Get runtime version
-    local runtime_version=$(oc --kubeconfig="${KUBECONFIG}" debug "node/${new_worker_node}" \
-        --image=quay.io/openshift/origin-debug:latest \
-        -- chroot /host /bin/bash -c "crun --version 2>/dev/null | head -1 || echo 'unknown'" 2>/dev/null || echo "unknown")
-    log_info "Container runtime version on new node: ${runtime_version}"
+    log_info "✓ Container runtime on new node ${new_worker_node}: crun"
 }
 
 main "$@"

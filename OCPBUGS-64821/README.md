@@ -116,12 +116,14 @@ aws_region: us-east-1
 - Fails if version mismatch is detected
 
 ### Step 2: Verify Container Runtime
-**Approach**: Check the CRI-O configuration on worker nodes to confirm the default container runtime is `runc`. This is done by:
-- Accessing the node via `oc debug`
-- Inspecting CRI-O configuration files (`/etc/crio/crio.conf`)
-- Alternatively checking runtime type via `crictl info`
-
-The expected runtime at this stage is `runc`, which is the default in OpenShift 4.17.39.
+**Approach**: Check the CRI-O configuration on worker nodes to confirm the default container runtime is `runc`:
+- Use `check_container_runtime()` function which:
+  - Accesses the node via `oc debug` (with 120-second timeout)
+  - Inspects actual CRI-O configuration files in `/etc/crio/crio.conf.d/`
+  - Checks for `default_runtime` setting in config files (in order: `/etc/crio/crio.conf`, `00-default`, `01-ctrcfg-defaultRuntime`)
+  - Falls back to checking `crio config` output if not explicitly configured
+  - Filters out debug pod messages to extract the actual runtime value
+- The expected runtime at this stage is `runc`, which is the default in OpenShift 4.17.x versions
 
 ### Step 3: Install NFD Operator
 **Approach**: Install the Node Feature Discovery (NFD) operator using OLM:
@@ -151,29 +153,33 @@ This ensures CDI is disabled from the start, which is a key requirement for this
 
 ### Step 6: Deploy and Verify gpu-burn
 **Approach**: Deploy a GPU workload to validate GPU functionality:
-- Apply the gpu-burn pod YAML which requests 1 GPU resource
-- Wait for the pod to reach `Ready` state
-- Verify the pod is running and check logs for any errors
-- The gpu-burn workload runs for 3600 seconds, so initial success indicates proper GPU allocation
+- Create a temporary copy of the gpu-burn YAML from resources
+- Modify the duration to match `GPU_BURN_DURATION` (default: 60 seconds)
+- Apply the gpu-burn pod manifest which requests 1 GPU resource
+- **Error handling**: If `oc apply` fails, cleanup temp file and return error immediately
+- Wait for the pod to reach `Ready` state (5 minute timeout)
+- Verify the pod is in Running phase
+- Check logs for any errors (displays last 20 lines)
+- The default 60-second duration is sufficient to validate GPU functionality without long waits
 
 ### Step 7: Delete gpu-burn Pod
 **Approach**: Clean up the test pod before proceeding to the upgrade phase:
 - Delete the gpu-burn pod using `oc delete pod`
 - This prepares the cluster for the upgrade process
 
-### Step 8: Upgrade Cluster to 4.18.24
+### Step 8: Upgrade Cluster to Target Version
 **Approach**: Perform a minor version upgrade of the OpenShift cluster:
-- Use `oc adm upgrade` to initiate the upgrade to version 4.18.24
+- Use `oc adm upgrade` to initiate the upgrade to the target version (default: 4.18.28, configurable via `UPGRADE_VERSION`)
 - Monitor the ClusterVersion resource to track upgrade progress
 - Wait for the upgrade to complete (status shows Completed in history)
 - The upgrade process includes node updates and may take 30-60 minutes
-- **Verify the upgraded cluster version matches the expected version (4.18.24)**
+- **Verify the upgraded cluster version matches the expected version**
 
 **Version Verification**:
-- After upgrade completes, verifies cluster is on version 4.18.24
+- After upgrade completes, verifies cluster is on the expected version
 - Fails if version mismatch is detected
 
-**Note**: The upgrade path 4.17.39 → 4.18.24 is a conditional upgrade path (has known issues/warnings). Pre-flight validation checks both regular and conditional upgrade edges in Cincinnati to ensure the path is supported.
+**Note**: Different upgrade paths may be direct or conditional (with known issues/warnings). Pre-flight validation checks both types of upgrade edges in Cincinnati to ensure the path is supported before installation begins.
 
 ### Step 9: Verify Runtime is Still runc
 **Approach**: After upgrade, confirm the container runtime remains `runc`:
@@ -198,12 +204,20 @@ This ensures CDI is disabled from the start, which is a key requirement for this
 - Delete the gpu-burn pod to prepare for runtime change
 
 ### Step 13: Change Container Runtime to crun
-**Approach**: Modify the cluster configuration to use `crun` instead of `runc`:
-- Create a MachineConfig that modifies CRI-O configuration
-- Set `runtime_type = "crun"` in the CRI-O configuration
-- Apply the MachineConfig to worker nodes
-- Wait for the MachineConfigPool to update and nodes to reboot/reconfigure
-- This follows OpenShift documentation for changing container runtimes
+**Approach**: Switch from `runc` to `crun` by removing the upgrade-generated override:
+- Check if the `00-override-worker-generated-crio-default-container-runtime` MachineConfig exists
+  - This MachineConfig is automatically created during upgrades from versions with `runc` to preserve the old runtime
+  - It writes to `/etc/crio/crio.conf.d/01-ctrcfg-defaultRuntime` to override the default
+- If the override exists:
+  - Delete the MachineConfig to allow the cluster to use its default runtime (`crun` in 4.18.28)
+  - The removal triggers a MachineConfigPool update and node reconfiguration
+- If the override doesn't exist:
+  - Create a `99-worker-crun` MachineConfig to explicitly set `default_runtime = "crun"`
+  - This writes to `/etc/crio/crio.conf.d/99-crun.conf`
+- Wait for the MachineConfigPool to start updating (Updating=True)
+- Wait for the MachineConfigPool to finish updating (Updated=True, Updating=False, Degraded=False)
+- Wait for all worker nodes to be Ready
+- This approach handles both upgrade scenarios and fresh installs
 
 ### Step 14: Verify Runtime is crun
 **Approach**: Confirm the runtime change was successful:
@@ -220,23 +234,34 @@ This ensures CDI is disabled from the start, which is a key requirement for this
 ### Step 16: Scale Out Cluster
 **Approach**: Add an additional GPU worker node to the cluster:
 - Identify the worker MachineSet
-- Scale the MachineSet from 1 to 2 replicas
+- Scale the MachineSet from 1 to 2 replicas using `oc scale`
 - Wait for the new machine to be provisioned and the node to join the cluster
-- This tests that the runtime configuration applies to new nodes
+- Wait for the node to become Ready
+- **Wait for GPU operator to be ready on all nodes** (reuses `wait_for_cluster_policy_ready()`)
+  - This ensures the GPU operator ClusterPolicy reaches "ready" state
+  - Confirms all GPU operator components are deployed on the new node
+  - Critical for ensuring the node is fully configured before running workloads
+- This validates that runtime configuration and GPU operator automatically apply to new nodes
 
 ### Step 17: Verify Runtime on New Node
 **Approach**: Check the container runtime on the newly added worker node:
-- Use `oc debug` to access the new node
-- Verify the runtime is `crun` (inherited from the MachineConfig)
-- Check the runtime version
+- Get the newest worker node using `get_newest_worker_node()` (sorts by creation timestamp)
+- Use `check_container_runtime()` to verify the runtime is `crun`
+  - This function uses `oc debug` to access the node
+  - Checks actual CRI-O configuration files for the `default_runtime` setting
+  - Validates the runtime matches expectations
 - This confirms new nodes inherit the cluster's runtime configuration
+- **Note**: Runtime version check was removed to avoid multiple debug sessions and potential hangs
 
 ### Step 18: Deploy gpu-burn on New Node
 **Approach**: Validate GPU functionality on the new worker:
-- Deploy a second instance of gpu-burn
-- Use nodeSelector or podAntiAffinity to ensure it schedules on the new node
-- Verify the pod runs successfully
-- This confirms GPU operator and workloads function on newly scaled nodes with `crun`
+- Get the newest worker node using `get_newest_worker_node()`
+- Deploy a second instance of gpu-burn with name `gpu-burn-2`
+- Use `nodeSelector` with `kubernetes.io/hostname` to ensure it schedules on the specific new node
+- Wait for the pod to be Ready (5 minute timeout)
+- Verify the pod reaches Running state
+- Check logs for any errors
+- This confirms GPU operator and workloads function correctly on newly scaled nodes with `crun`
 
 ## File Structure
 
@@ -307,7 +332,7 @@ Key configuration variables in `lib/config.sh`:
 - `WORKER_COUNT`: Initial worker count (1)
 - `GPU_BURN_DURATION`: Duration for gpu-burn workload in seconds (default: 60, override via env var)
 
-**Note**: The default versions (4.17.39 → 4.18.24) have a conditional upgrade path in Cincinnati. Pre-flight validation checks **both regular and conditional upgrade edges**, failing if no valid path exists. Conditional paths may have associated warnings/known issues that are displayed during validation.
+**Note**: The default versions (4.17.39 → 4.18.24) have a valid upgrade path in Cincinnati. Pre-flight validation checks **both regular and conditional upgrade edges**, failing if no valid path exists. Conditional paths may have associated warnings/known issues that are displayed during validation.
 
 ### Customizing GPU Burn Duration
 

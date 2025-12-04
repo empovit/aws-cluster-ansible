@@ -77,7 +77,11 @@ deploy_gpu_burn() {
         fi
     fi
 
-    oc --kubeconfig="${KUBECONFIG}" apply -f "${temp_file}"
+    oc --kubeconfig="${KUBECONFIG}" apply -f "${temp_file}" || {
+        log_error "Failed to apply gpu-burn manifest"
+        rm -f "${temp_file}"
+        return 1
+    }
     rm -f "${temp_file}"
 
     log_info "Waiting for gpu-burn pod to be running..."
