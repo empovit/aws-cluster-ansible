@@ -13,14 +13,14 @@ This test scenario validates that:
 
 ## Prerequisites
 
-1. **OpenShift CLI (`oc`)**: Required for getting release images and cluster operations
+1. **OpenShift CLI (`oc`)**: Required for cluster operations
    - Install from: https://mirror.openshift.com/pub/openshift-v4/clients/ocp/
    - Must be available in system PATH
 
 2. **OpenShift Installer (`openshift-install`)**: For cluster creation
-   - Install from: https://mirror.openshift.com/pub/openshift-v4/clients/ocp/
-   - Must be available in system PATH
-   - Any recent version works (uses `OPENSHIFT_INSTALL_RELEASE_IMAGE_OVERRIDE`)
+   - Version-specific installers are automatically downloaded as needed
+   - Downloads are managed by `installers/download-installer.sh`
+   - No manual installation required
 
 3. **Ansible**: For running the cluster creation playbook
    - Install: `pip install ansible`
@@ -34,26 +34,29 @@ This test scenario validates that:
 
 ## How It Works
 
-The automation uses `OPENSHIFT_INSTALL_RELEASE_IMAGE_OVERRIDE` to install any OpenShift version with a single installer binary:
+The automation uses version-specific installer binaries to ensure compatibility:
 
-1. **Version Detection**: Uses `oc adm release info <version>` to get the release image
+1. **Version Check**: Checks if installer for the target version exists in `installers/` directory
    ```bash
-   oc adm release info 4.17.0 --output=json | jq -r '.image'
-   # Returns: quay.io/openshift-release-dev/ocp-release@sha256:...
+   installers/openshift-install-4.17.0
    ```
 
-2. **Release Override**: Sets `OPENSHIFT_INSTALL_RELEASE_IMAGE_OVERRIDE` environment variable
+2. **Auto-Download**: If installer not found, automatically downloads it
    ```bash
-   export OPENSHIFT_INSTALL_RELEASE_IMAGE_OVERRIDE="quay.io/..."
-   openshift-install create cluster
+   ./installers/download-installer.sh 4.17.0
    ```
 
-3. **Version Verification**: After installation/upgrade, verifies the cluster is running the expected version
+3. **Installation**: Uses the version-specific installer to create the cluster
+   ```bash
+   ./installers/openshift-install-4.17.0 create cluster
+   ```
+
+4. **Version Verification**: After installation/upgrade, verifies the cluster is running the expected version
    ```bash
    oc get clusterversion version -o jsonpath='{.status.desired.version}'
    ```
 
-This approach eliminates the need for multiple version-specific installer binaries.
+This approach ensures the installer matches the target OpenShift version.
 
 ## Usage
 
@@ -86,10 +89,9 @@ If a step fails, you can resume from that step after debugging:
 ### Step 1: Install OpenShift Cluster
 
 **Approach**:
-- Use `oc adm release info` to get the release image for the target version (default: 4.17.0)
-- Set `OPENSHIFT_INSTALL_RELEASE_IMAGE_OVERRIDE` environment variable
-- Run Ansible playbook `create-cluster.yml` with `openshift-install` from PATH
-- The installer uses the override to install the specified version
+- Check if version-specific installer exists (e.g., `openshift-install-4.17.0`)
+- If not found, automatically download it using `download-installer.sh`
+- Run Ansible playbook `create-cluster.yml` with the version-specific installer
 - Create HA cluster with 3 control plane nodes and 1 GPU worker node (`g4dn.xlarge`)
 - Verify the installed cluster version matches the requested version
 
@@ -312,9 +314,9 @@ INITIAL_VERSION=4.17.44 GPU_BURN_DURATION=120 ./run-test.sh
 
 ## Notes
 
-- Both `oc` and `openshift-install` must be available in system PATH
+- `oc` must be available in system PATH
+- Version-specific OpenShift installers are automatically downloaded as needed
 - The entire test can take 2-3 hours due to cluster installation, upgrade, and node reconfiguration
-- The script uses `oc adm release info` to dynamically get release images
 - GPU driver installation can take 10-20 minutes (Step 5)
 - Cluster upgrade can take 30-60 minutes (Step 8)
 - Runtime change requires node reconfiguration and may take 10-15 minutes (Step 13)

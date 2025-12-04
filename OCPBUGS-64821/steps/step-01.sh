@@ -11,8 +11,7 @@ main() {
 
     log_info "Target OpenShift version: ${INITIAL_VERSION}"
     log_info "Installing cluster using ansible playbook..."
-    log_info "The playbook will use 'oc adm release info' to get the release image"
-    log_info "and set OPENSHIFT_INSTALL_RELEASE_IMAGE_OVERRIDE automatically"
+    log_info "The playbook will automatically download the version-specific installer if needed"
 
     if ! ansible-playbook "${REPO_ROOT}/create-cluster.yml" \
         -e "@${REPO_ROOT}/sensitive-vars.yml" \
