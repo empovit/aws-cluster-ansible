@@ -82,7 +82,7 @@ upgrade_cluster() {
         local version=$(oc --kubeconfig="${KUBECONFIG}" get clusterversion version -o jsonpath='{.status.desired.version}' 2>/dev/null || echo "")
         local history=$(oc --kubeconfig="${KUBECONFIG}" get clusterversion version -o jsonpath='{.status.history[?(@.state=="Completed")].version}' 2>/dev/null || echo "")
 
-        if echo "${history}" | grep -q "${target_version}"; then
+        if echo "${history}" | grep -qF "${target_version}"; then
             log_info "Cluster upgrade completed to ${target_version}"
             return 0
         fi
