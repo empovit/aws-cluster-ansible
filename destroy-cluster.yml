@@ -1,0 +1,20 @@
+- name: Destroy an OpenShift cluster on AWS
+  gather_facts: false
+  hosts: localhost
+
+  vars:
+    cluster_dir: "{{ playbook_dir }}/cluster/{{ cluster_name }}"
+
+  tasks:
+
+    - name: Verify cluster_name is provided
+      ansible.builtin.assert:
+        that:
+          - cluster_name is defined
+          - cluster_name | length > 0
+        fail_msg: "cluster_name is required. Use -e cluster_name=<name>"
+
+    - name: Destroy cluster
+      ansible.builtin.command: "openshift-install destroy cluster --dir={{ cluster_dir }}"
+      changed_when: true
+
