@@ -16,11 +16,12 @@ check_container_runtime() {
 
     log_info "Checking container runtime on node: ${node_name}"
 
-    # Query crio for its effective configuration (merged config files + defaults)
+    # Check actual CRI-O configuration files (not the merged output with commented defaults)
+    # Check specific config files in reverse order (later files override earlier ones)
     local runtime_output
     runtime_output=$(timeout 120 oc --kubeconfig="${KUBECONFIG}" debug "node/${node_name}" \
         -- chroot /host /bin/bash -c \
-        "crio config 2>/dev/null | grep 'default_runtime.*=' | grep -v 'name of' | tail -1 | sed 's/.*=[[:space:]]*\"\([^\"]*\)\".*/\1/'" \
+        "for f in /etc/crio/crio.conf /etc/crio/crio.conf.d/00-default /etc/crio/crio.conf.d/01-ctrcfg-defaultRuntime; do [ -f \$f ] && cat \$f; done 2>/dev/null | grep 'default_runtime' | grep -v '^[[:space:]]*#' | grep -v 'name of' | grep -v 'inherit' | tail -1 | sed 's/.*=[[:space:]]*\"\([^\"]*\)\".*/\1/'" \
         2>&1)
 
     local debug_exit=$?
@@ -31,6 +32,17 @@ check_container_runtime() {
 
     # Extract the runtime value from debug output (filter out debug pod messages)
     local runtime=$(echo "${runtime_output}" | grep -v "Starting pod" | grep -v "Removing debug pod" | grep -v "To use host" | grep -v "^$" | grep -E "^(runc|crun)$" | head -1 | tr -d '\n\r' | xargs)
+
+    # If not explicitly configured, query crio config for the effective default
+    if [ -z "${runtime}" ]; then
+        log_info "No explicit runtime config found, checking crio effective configuration..."
+        runtime_output=$(timeout 120 oc --kubeconfig="${KUBECONFIG}" debug "node/${node_name}" \
+            -- chroot /host /bin/bash -c \
+            "crio config 2>/dev/null | grep -E '^[[:space:]]*(#[[:space:]]*)?default_runtime[[:space:]]*=' | grep -v 'name of' | grep -v 'inherit' | tail -1 | sed 's/.*=[[:space:]]*\"\([^\"]*\)\".*/\1/'" \
+            2>&1)
+
+        runtime=$(echo "${runtime_output}" | grep -v "Starting pod" | grep -v "Removing debug pod" | grep -v "To use host" | grep -v "^$" | grep -E "^(runc|crun)$" | head -1 | tr -d '\n\r' | xargs)
+    fi
 
     if [ -z "${runtime}" ]; then
         log_error "Could not determine container runtime from crio config on ${node_name}"

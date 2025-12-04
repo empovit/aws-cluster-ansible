@@ -268,7 +268,10 @@ scale_out_worker() {
     local new_replicas=$((current_replicas + 1))
 
     log_info "Scaling machineset ${machineset} from ${current_replicas} to ${new_replicas} replicas"
-    oc --kubeconfig="${KUBECONFIG}" scale "${machineset}" -n openshift-machine-api --replicas=${new_replicas}
+    oc --kubeconfig="${KUBECONFIG}" scale "${machineset}" -n openshift-machine-api --replicas=${new_replicas} || {
+        log_error "Failed to scale machineset ${machineset}"
+        return 1
+    }
 
     log_info "Waiting for new worker node to be ready..."
     local max_wait=1800  # 30 minutes
