@@ -2,3 +2,4 @@ installers/openshift-install-*
 cluster/
 *vars.yml
 .ansible/
+verification
