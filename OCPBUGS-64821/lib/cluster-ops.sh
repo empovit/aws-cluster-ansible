@@ -237,7 +237,7 @@ upgrade_cluster() {
 
     log_info "Waiting for cluster upgrade to complete..."
     # Wait for upgrade to complete
-    local max_wait=3600  # 60 minutes
+    local max_wait=5400  # 90 minutes (conditional upgrades may take longer)
     local elapsed=0
     local interval=60
 
