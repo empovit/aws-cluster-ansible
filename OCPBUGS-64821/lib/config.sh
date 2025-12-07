@@ -23,3 +23,6 @@ WORKER_COUNT=1
 # GPU workload configuration
 GPU_BURN_DURATION="${GPU_BURN_DURATION:-60}"  # Duration in seconds (default: 60s for quick validation)
 
+# Upgrade configuration
+ALLOW_NOT_RECOMMENDED="${ALLOW_NOT_RECOMMENDED:-true}"  # Allow not-recommended upgrades (default: true)
+

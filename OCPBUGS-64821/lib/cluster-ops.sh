@@ -219,7 +219,15 @@ upgrade_cluster() {
 
     # Try to upgrade to specific version
     log_info "Starting cluster upgrade..."
-    oc --kubeconfig="${KUBECONFIG}" adm upgrade --to="${target_version}" || {
+    local upgrade_cmd="oc --kubeconfig=\"${KUBECONFIG}\" adm upgrade --to=\"${target_version}\""
+    
+    # Add --allow-not-recommended flag if configured
+    if [ "${ALLOW_NOT_RECOMMENDED:-true}" = "true" ]; then
+        log_info "Allowing not-recommended upgrades (ALLOW_NOT_RECOMMENDED=true)"
+        upgrade_cmd="${upgrade_cmd} --allow-not-recommended"
+    fi
+    
+    eval "${upgrade_cmd}" || {
         log_error "Failed to initiate cluster upgrade to ${target_version}"
         log_error "The version may not be available in channel ${target_channel}"
         log_info "Available updates:"
