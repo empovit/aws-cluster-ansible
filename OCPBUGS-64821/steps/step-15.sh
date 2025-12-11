@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 15: Deploy gpu-burn and verify it runs successfully with crun
+# Step 15: Verify container runtime is crun
 
 set -uo pipefail
 
@@ -7,10 +7,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../lib/common.sh"
 
 main() {
-    log_step "15" "Deploy gpu-burn and verify it runs successfully with crun"
+    log_step "15" "Verify container runtime is crun"
 
-    if ! deploy_gpu_burn "gpu-burn"; then
-        fail_with_resume "15" "Deploy gpu-burn and verify it runs successfully with crun" "gpu-burn deployment with crun failed. Check pod logs and events for details."
+    local worker_node=$(oc --kubeconfig="${KUBECONFIG}" get nodes -l node-role.kubernetes.io/worker -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
+    if [ -z "${worker_node}" ]; then
+        fail_with_resume "15" "Verify container runtime is crun" "No worker nodes found."
+    fi
+
+    if ! check_container_runtime "${worker_node}" "crun"; then
+        fail_with_resume "15" "Verify container runtime is crun" "Container runtime is not crun. Expected crun but found a different runtime."
     fi
 }
 

@@ -26,3 +26,6 @@ GPU_BURN_DURATION="${GPU_BURN_DURATION:-60}"  # Duration in seconds (default: 60
 # Upgrade configuration
 ALLOW_NOT_RECOMMENDED="${ALLOW_NOT_RECOMMENDED:-true}"  # Allow not-recommended upgrades (default: true)
 
+# Custom RHCOS image configuration
+CUSTOM_RHCOS_IMAGE="${CUSTOM_RHCOS_IMAGE:-}"  # Optional custom RHCOS image URL (e.g., quay.io/my-registry/custom-image@sha256...)
+

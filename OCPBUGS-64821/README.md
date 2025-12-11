@@ -181,29 +181,35 @@ This ensures CDI is disabled from the start, which is a key requirement for this
 
 **Note**: Different upgrade paths may be direct or conditional (with known issues/warnings). Pre-flight validation checks both types of upgrade edges in Cincinnati to ensure the path is supported before installation begins.
 
-### Step 9: Verify Runtime is Still runc
+### Step 9: Apply Custom RHCOS Image (Optional)
+**Approach**: Apply a custom RHCOS image if provided via `CUSTOM_RHCOS_IMAGE` environment variable:
+- If `CUSTOM_RHCOS_IMAGE` is set, create and apply a MachineConfig with the custom image
+- Waits for the MachineConfig to be processed by the Machine Config Operator (MCO)
+- If `CUSTOM_RHCOS_IMAGE` is not set, the step is skipped
+
+### Step 10: Verify Runtime is Still runc
 **Approach**: After upgrade, confirm the container runtime remains `runc`:
 - Use the same method as Step 2 to check the runtime on worker nodes
 - Verify that the upgrade did not change the default runtime configuration
 - This validates that runtime settings persist across upgrades
 
-### Step 10: Verify GPU Operator Health and CDI Status
+### Step 11: Verify GPU Operator Health and CDI Status
 **Approach**: Ensure GPU operator remains functional after upgrade:
 - Check that ClusterPolicy is in `ready` state
 - Verify that `spec.cdi.enabled` is still `false` in the ClusterPolicy
 - This confirms that operator configuration persists through upgrades
 
-### Step 11: Deploy and Verify gpu-burn After Upgrade
+### Step 12: Deploy and Verify gpu-burn After Upgrade
 **Approach**: Validate GPU workloads still function after the upgrade:
 - Deploy gpu-burn again using the same YAML
 - Verify the pod runs successfully
 - This confirms GPU functionality is maintained across cluster upgrades
 
-### Step 12: Delete gpu-burn Pod
+### Step 13: Delete gpu-burn Pod
 **Approach**: Clean up before changing the container runtime:
 - Delete the gpu-burn pod to prepare for runtime change
 
-### Step 13: Change Container Runtime to crun
+### Step 14: Change Container Runtime to crun
 **Approach**: Switch from `runc` to `crun` by removing the upgrade-generated override:
 - Check if the `00-override-worker-generated-crio-default-container-runtime` MachineConfig exists
   - This MachineConfig is automatically created during upgrades from versions with `runc` to preserve the old runtime
@@ -219,19 +225,19 @@ This ensures CDI is disabled from the start, which is a key requirement for this
 - Wait for all worker nodes to be Ready
 - This approach handles both upgrade scenarios and fresh installs
 
-### Step 14: Verify Runtime is crun
+### Step 15: Verify Runtime is crun
 **Approach**: Confirm the runtime change was successful:
 - Check the CRI-O configuration on worker nodes
 - Verify `crun` is now the active runtime
 - This validates the runtime change was applied correctly
 
-### Step 15: Deploy and Verify gpu-burn with crun
+### Step 16: Deploy and Verify gpu-burn with crun
 **Approach**: Test GPU workloads with the new runtime:
 - Deploy gpu-burn again
 - Verify it runs successfully with `crun`
 - This validates GPU operator compatibility with `crun` runtime
 
-### Step 16: Scale Out Cluster
+### Step 17: Scale Out Cluster
 **Approach**: Add an additional GPU worker node to the cluster:
 - Identify the worker MachineSet
 - Scale the MachineSet from 1 to 2 replicas using `oc scale`
@@ -243,7 +249,7 @@ This ensures CDI is disabled from the start, which is a key requirement for this
   - Critical for ensuring the node is fully configured before running workloads
 - This validates that runtime configuration and GPU operator automatically apply to new nodes
 
-### Step 17: Verify Runtime on New Node
+### Step 18: Verify Runtime on New Node
 **Approach**: Check the container runtime on the newly added worker node:
 - Get the newest worker node using `get_newest_worker_node()` (sorts by creation timestamp)
 - Use `check_container_runtime()` to verify the runtime is `crun`
@@ -253,7 +259,7 @@ This ensures CDI is disabled from the start, which is a key requirement for this
 - This confirms new nodes inherit the cluster's runtime configuration
 - **Note**: Runtime version check was removed to avoid multiple debug sessions and potential hangs
 
-### Step 18: Deploy gpu-burn on New Node
+### Step 19: Deploy gpu-burn on New Node
 **Approach**: Validate GPU functionality on the new worker:
 - Get the newest worker node using `get_newest_worker_node()`
 - Deploy a second instance of gpu-burn with name `gpu-burn-2`
@@ -289,16 +295,17 @@ OCPBUGS-64821/
 │   ├── step-06.sh        # Deploy gpu-burn
 │   ├── step-07.sh        # Delete gpu-burn
 │   ├── step-08.sh        # Upgrade to 4.18.24
-│   ├── step-09.sh        # Verify runtime still runc
-│   ├── step-10.sh        # Verify GPU operator and CDI
-│   ├── step-11.sh        # Deploy gpu-burn post-upgrade
-│   ├── step-12.sh        # Delete gpu-burn
-│   ├── step-13.sh        # Change runtime to crun
-│   ├── step-14.sh        # Verify runtime is crun
-│   ├── step-15.sh        # Deploy gpu-burn with crun
-│   ├── step-16.sh        # Scale out cluster
-│   ├── step-17.sh        # Verify runtime on new node
-│   └── step-18.sh        # Deploy gpu-burn on new node
+│   ├── step-09.sh        # Apply custom RHCOS image
+│   ├── step-10.sh        # Verify runtime still runc
+│   ├── step-11.sh        # Verify GPU operator and CDI
+│   ├── step-12.sh        # Deploy gpu-burn post-upgrade
+│   ├── step-13.sh        # Delete gpu-burn
+│   ├── step-14.sh        # Change runtime to crun
+│   ├── step-15.sh        # Verify runtime is crun
+│   ├── step-16.sh        # Deploy gpu-burn with crun
+│   ├── step-17.sh        # Scale out cluster
+│   ├── step-18.sh        # Verify runtime on new node
+│   └── step-19.sh        # Deploy gpu-burn on new node
 └── README.md             # This file
 ```
 
@@ -331,6 +338,7 @@ Key configuration variables in `lib/config.sh`:
 - `WORKER_MACHINE_TYPE`: GPU instance type (g4dn.xlarge)
 - `WORKER_COUNT`: Initial worker count (1)
 - `GPU_BURN_DURATION`: Duration for gpu-burn workload in seconds (default: 60, override via env var)
+- `CUSTOM_RHCOS_IMAGE`: Optional custom RHCOS image URL (e.g., `quay.io/my-registry/custom-image@sha256...`). If set, Step 9 will create and apply a MachineConfig to use this custom image.
 
 **Note**: The default versions (4.17.39 → 4.18.24) have a valid upgrade path in Cincinnati. Pre-flight validation checks **both regular and conditional upgrade edges**, failing if no valid path exists. Conditional paths may have associated warnings/known issues that are displayed during validation.
 

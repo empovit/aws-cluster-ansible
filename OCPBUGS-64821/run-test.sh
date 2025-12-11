@@ -26,8 +26,8 @@ parse_args() {
         case $1 in
             --resume-from|--start-from)
                 START_FROM_STEP="$2"
-                if ! [[ "${START_FROM_STEP}" =~ ^[0-9]+$ ]] || [ "${START_FROM_STEP}" -lt 1 ] || [ "${START_FROM_STEP}" -gt 18 ]; then
-                    log_error "Invalid step number: ${START_FROM_STEP}. Must be between 1 and 18."
+                if ! [[ "${START_FROM_STEP}" =~ ^[0-9]+$ ]] || [ "${START_FROM_STEP}" -lt 1 ] || [ "${START_FROM_STEP}" -gt 19 ]; then
+                    log_error "Invalid step number: ${START_FROM_STEP}. Must be between 1 and 19."
                     exit 1
                 fi
                 shift 2
@@ -36,7 +36,7 @@ parse_args() {
                 echo "Usage: $0 [OPTIONS]"
                 echo ""
                 echo "Options:"
-                echo "  --resume-from STEP    Resume execution from the specified step (1-18)"
+                echo "  --resume-from STEP    Resume execution from the specified step (1-19)"
                 echo "  --start-from STEP     Alias for --resume-from"
                 echo "  -h, --help           Show this help message"
                 echo ""
@@ -98,8 +98,8 @@ main() {
         export KUBECONFIG="${KUBECONFIG}"
     fi
 
-    # Run steps from START_FROM_STEP to 18
-    for step in $(seq ${START_FROM_STEP} 18); do
+    # Run steps from START_FROM_STEP to 19
+    for step in $(seq ${START_FROM_STEP} 19); do
         run_step "${step}"
     done
 

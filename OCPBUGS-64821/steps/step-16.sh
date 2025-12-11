@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 16: Scale out cluster by adding another GPU worker node
+# Step 16: Deploy gpu-burn and verify it runs successfully with crun
 
 set -uo pipefail
 
@@ -7,10 +7,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../lib/common.sh"
 
 main() {
-    log_step "16" "Scale out cluster by adding another GPU worker node"
+    log_step "16" "Deploy gpu-burn and verify it runs successfully with crun"
 
-    if ! scale_out_worker; then
-        fail_with_resume "16" "Scale out cluster by adding another GPU worker node" "Failed to scale out cluster. Check MachineSet status and node provisioning."
+    if ! deploy_gpu_burn "gpu-burn"; then
+        fail_with_resume "16" "Deploy gpu-burn and verify it runs successfully with crun" "gpu-burn deployment with crun failed. Check pod logs and events for details."
     fi
 }
 

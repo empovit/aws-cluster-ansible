@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 17: Check container runtime on new node
+# Step 17: Scale out cluster by adding another GPU worker node
 
 set -uo pipefail
 
@@ -7,17 +7,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../lib/common.sh"
 
 main() {
-    log_step "17" "Check container runtime on new node"
+    log_step "17" "Scale out cluster by adding another GPU worker node"
 
-    local new_worker_node=$(get_newest_worker_node)
-    if [ -z "${new_worker_node}" ]; then
-        fail_with_resume "17" "Check container runtime on new node" "Could not find the newest worker node. Make sure step 16 completed successfully."
+    if ! scale_out_worker; then
+        fail_with_resume "17" "Scale out cluster by adding another GPU worker node" "Failed to scale out cluster. Check MachineSet status and node provisioning."
     fi
-
-    if ! check_container_runtime "${new_worker_node}" "crun"; then
-        fail_with_resume "17" "Check container runtime on new node" "Container runtime check on new node failed. Expected crun but found a different runtime."
-    fi
-    log_info "✓ Container runtime on new node ${new_worker_node}: crun"
 }
 
 main "$@"
