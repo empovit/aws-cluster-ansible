@@ -18,7 +18,7 @@ controlPlane:
   hyperthreading: Enabled
   name: master
   platform: {}
-  replicas: 3
+  replicas: {{ control_plane_count | default(3) }}
 metadata:
   creationTimestamp: null
   name: {{ cluster_name }}
