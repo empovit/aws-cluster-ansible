@@ -13,7 +13,14 @@ fi
 version="$1"
 installer_name="openshift-install-${version}"
 archive_name="openshift-install-linux-${version}.tar.gz"
-base_url="https://mirror.openshift.com/pub/openshift-v4/clients/ocp"
+installer_arch=$(case "$(uname -m)" in
+    x86_64) echo "amd64" ;;
+    aarch64) echo "arm64" ;;
+    ppc64le) echo "ppc64le" ;;
+    s390x) echo "s390x" ;;
+    *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac)
+base_url="https://mirror.openshift.com/pub/openshift-v4/multi/clients/ocp"
 
 # Get the directory where this script is located
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,7 +35,7 @@ fi
 echo "Installer $installer_name not found, downloading..."
 
 # Try to download the installer
-download_url="${base_url}/${version}/openshift-install-linux.tar.gz"
+download_url="${base_url}/${version}/${installer_arch}/openshift-install-linux.tar.gz"
 echo "Downloading from: $download_url"
 
 if ! curl -f -L -o "$archive_name" "$download_url"; then

@@ -2,7 +2,7 @@ additionalTrustBundlePolicy: Proxyonly
 apiVersion: v1
 baseDomain: {{ base_domain }}
 compute:
-- architecture: amd64
+- architecture: {{ architecture | default("amd64") }}
   hyperthreading: Enabled
   name: worker
 {% if machine_type is defined %}
@@ -14,7 +14,7 @@ compute:
 {% endif %}
   replicas: {{ worker_count | default(1) }}
 controlPlane:
-  architecture: amd64
+  architecture: {{ architecture | default("amd64") }}
   hyperthreading: Enabled
   name: master
   platform: {}
