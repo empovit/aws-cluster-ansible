@@ -1,5 +1,6 @@
-installers/openshift-install-*
-cluster/
-verification
-*vars.yml
 .ansible/
+.venv/
+.vscode/
+cluster/
+installers/openshift-install-*
+*vars.yml

@@ -8,23 +8,37 @@
     installers_dir: "{{ playbook_dir }}/installers"
     installer_bin: "{{ installers_dir }}/openshift-install-{{ openshift_version }}"
     aws_region: us-east-2
-    cluset_type: ha
+    cluster_type: ha
     tech_preview: false
 
   vars_prompt:
 
     - name: pull_secret_updated
-      prompt: When installing a nightly build, make sure to update the pull secret for 'registry.ci.openshift.org'. Continue?
+      prompt: If using a nightly installer build, make sure to update the pull secret for 'registry.ci.openshift.org' before proceeding. May I continue?
       private: false
       default: "yes"
 
   tasks:
-
     - name: Ask user if pull secret is up to date
       ansible.builtin.assert:
         that: "{{ pull_secret_updated | bool }}"
         fail_msg: Update pull secret for 'registry.ci.openshift.org' before proceeding. Aborting.
         success_msg: Confirmed that pull secret for 'registry.ci.openshift.org' is up to date. Proceeding to install.
+
+    - name: Validate required variables and cluster type
+      ansible.builtin.assert:
+        that:
+          - openshift_version is defined
+          - cluster_type is defined
+          - cluster_type in ['ha', 'sno']
+          - base_domain is defined
+          - cluster_name is defined
+          - pull_secret is defined
+          - ssh_key is defined
+        fail_msg: >-
+          Set openshift_version, cluster_type (ha or sno), base_domain,
+          cluster_name, pull_secret, and ssh_key. Put base_domain, cluster_name,
+          pull_secret, and ssh_key in vars.yml.
 
     - name: Check if installer exists
       ansible.builtin.stat:
@@ -37,18 +51,18 @@
       when: not installer_stat.stat.exists
       changed_when: true
 
-    - name: Create a cluster directory
+    - name: Create a private cluster directory
       ansible.builtin.file:
         path: "{{ cluster_dir }}"
         state: directory
-        mode: "755"
+        mode: "0700"
 
-    - name: Copy install-config
+    - name: Create install-config.yaml
       ansible.builtin.template:
         src: "templates/install-config-{{ cluster_type }}.yml.j2"
         dest: "{{ cluster_dir }}/install-config.yaml"
         force: false
-        mode: "755"
+        mode: "0600"
 
     - name: Install cluster
       ansible.builtin.command: "{{ installer_bin }} create cluster --dir={{ cluster_dir }}"
@@ -75,10 +89,13 @@
       ansible.builtin.assert:
         that:
           - installed_version.stdout == openshift_version
-        fail_msg: "Version mismatch! Requested: {{ openshift_version }}, Installed: {{ installed_version.stdout }}"
-        success_msg: "✓ Cluster successfully installed with correct version: {{ openshift_version }}"
-
-    - name: Print kubeconfig path
+        fail_msg: "Version mismatch. Requested: {{ openshift_version }}, installed: {{ installed_version.stdout }}"
+    - name: Display kubeconfig path
       ansible.builtin.debug:
-        msg:
-          - "export KUBECONFIG={{ kubeconfig }}"
+        msg: "export KUBECONFIG={{ kubeconfig }}"
+
+    - name: Make the installed cluster directory hard to delete by mistake
+      ansible.builtin.file:
+        path: "{{ cluster_dir }}"
+        state: directory
+        mode: "0555"
